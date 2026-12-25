@@ -105,32 +105,101 @@
 %% Each column is one of:
 %%   \renmeiname{surname}{given_name}{honorific}
 %%   \renmeinamewithspace{surname}{given_name}{honorific}
-%%     The surname is not printed; it only reserves its height so that the given
-%%     name lines up with the person whose surname is shared.
+%%     The surname is not printed; it only reserves its height.
+%% The given names and the honorifics of all columns start at the same height,
+%% which is decided by the longest surname and the longest given name.
 %% Example (山田 太郎・花子・林 一郎):
 %%   \renmei{\renmeiname{林}{一郎}{様}\renmeinamewithspace{山田}{花子}{様}\renmeiname{山田}{太郎}{様}}
-\DeclareRobustCommand\renmei[1]{\hbox{\ignorespaces#1\unskip}}
-\DeclareRobustCommand\renmeiname[3]{\@renmei@column{#1}{#2}{#3}}
+\DeclareRobustCommand\renmei[1]{%
+  \hbox{%
+    \global\@renmei@fontsize=27pt
+    \global\@renmei@kanjiskip=\kanjiskip
+    \@renmei@measure{#1}%
+    % Aligning a very long name (such as a company) would make everyone tiny
+    \ifdim\@renmei@fontsize<18pt \let\@renmei@column\@renmei@freecolumn \fi
+    \ignorespaces#1\unskip
+  }%
+}
+\DeclareRobustCommand\renmeiname[3]{\@renmei@column{#1}{#1}{#2}{#3}}
 \DeclareRobustCommand\renmeinamewithspace[3]{%
-  \@renmei@column{%
-    % In vertical writing, the width of the surname becomes its height
-    \setbox\@renmei@tempbox=\hbox{#1}%
-    \hskip\wd\@renmei@tempbox
-  }{#2}{#3}%
+  % In vertical writing, the width of the surname becomes its height
+  \@renmei@column{#1}{\setbox\@renmei@tempbox=\hbox{#1}\hskip\wd\@renmei@tempbox}{#2}{#3}%
 }
 
-%% One vertical column followed by the gap to the next one
+%% Longest surname, given name and honorific, and the common font size
+\newdimen\@renmei@surnamewd
+\newdimen\@renmei@givenwd
+\newdimen\@renmei@honorificwd
+\newdimen\@renmei@totalwd
+\newdimen\@renmei@fontsize
+\newdimen\@renmei@kanjiskip
+
+%% Measure all columns, and shrink the common font size until they fit
+\def\@renmei@measure#1{%
+  \global\@renmei@surnamewd=\z@
+  \global\@renmei@givenwd=\z@
+  \global\@renmei@honorificwd=\z@
+  \setbox\@renmei@tempbox=\hbox{\parbox<t>[t]{30zw}{%
+    \@renmei@setfont
+    \let\@renmei@column\@renmei@measurecolumn
+    #1%
+    \global\@renmei@totalwd=\dimexpr\@renmei@surnamewd+1zw+\@renmei@givenwd+1zw+\@renmei@honorificwd\relax
+  }}%
+  \@tempswafalse
+  \ifdim\@renmei@totalwd>90truemm \ifdim\@renmei@fontsize<18pt \else \@tempswatrue \fi\fi
+  \if@tempswa
+    \global\@renmei@fontsize=.97\@renmei@fontsize
+    \global\@renmei@kanjiskip=.97\@renmei@kanjiskip
+    \expandafter\@firstofone
+  \else
+    \expandafter\@gobble
+  \fi
+  {\@renmei@measure{#1}}%
+}
+\def\@renmei@setfont{%
+  \fontsize{\strip@pt\@renmei@fontsize}{0pt}\selectfont
+  \kanjiskip=\@renmei@kanjiskip
+}
+
+%% The following commands handle one column
+%% #1: surname, #2: surname to print (or a space), #3: given name, #4: honorific
+\def\@renmei@measurecolumn#1#2#3#4{%
+  \@renmei@max\@renmei@surnamewd{#1}%
+  \@renmei@max\@renmei@givenwd{#3}%
+  \@renmei@max\@renmei@honorificwd{#4}%
+}
+\def\@renmei@max#1#2{%
+  \setbox\@renmei@tempbox=\hbox{#2}%
+  \ifdim\wd\@renmei@tempbox>#1\global#1=\wd\@renmei@tempbox \fi
+}
+
+%% Print a column followed by the gap to the next one
 %% (\renmei removes the gap after the last column)
 %% The wide parbox prevents a name from wrapping to multiple columns
-\def\@renmei@column#1#2#3{%
+\def\@renmei@column#1#2#3#4{%
   \parbox<t>[t]{30zw}{%
-    \@fitline{90truemm}{27}{#1\hskip1zw #2\hskip1zw #3}%
+    \@renmei@setfont
     \noindent
-    #1%
+    \hbox to\@renmei@surnamewd{#2\hfil}%
     \hskip1zw
+    \hbox to\@renmei@givenwd{#3\hfil}%
+    \hskip1zw
+    #4%
+  }%
+  \hskip1.5truemm
+  \ignorespaces
+}
+
+%% The same, but without aligning the parts with the other columns
+\def\@renmei@freecolumn#1#2#3#4{%
+  \parbox<t>[t]{30zw}{%
+    \@fitline{90truemm}{27}{#2\hskip1zw #3\hskip1zw #4}%
+    \noindent
     #2%
     \hskip1zw
     #3%
+    \hskip1zw
+    #4%
   }%
   \hskip1.5truemm
   \ignorespaces
