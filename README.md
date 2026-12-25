@@ -15,6 +15,7 @@ Docker上でLaTeXを実行し、[jletteraddress](https://github.com/ueokande/jle
 │   ├── addresses.csv        # 宛名リスト
 │   └── sender.txt           # 送り主情報
 ├── generate_tex.sh          # LaTeXファイル生成スクリプト
+├── check_font.lua           # フォントに無い文字を明朝体で補うスクリプト
 ├── Makefile                 # ビルドコマンド
 ├── Dockerfile               # Dockerイメージ定義
 ├── docker-compose.yml       # Docker Compose設定
@@ -192,6 +193,18 @@ PDFファイル（`atena.pdf`）が生成されます。このファイルには
 
 **注意**: 二人目以降に苗字がない場合（同じ苗字を共有する場合）、直前の人の名前の高さに合わせて表示されます。3名以上の場合は、住所と重ならないように文字が自動的に縮小されます。
 
+### フォントの変更
+
+`FONT`で宛名面全体のフォントを選べます。
+
+```bash
+make pdf FONT=mouhitsu   # 毛筆（衡山毛筆フォント）
+make pdf FONT=kaisho     # 硬筆の楷書風（Klee One）
+make pdf                 # 明朝体（原ノ味明朝、デフォルト）
+```
+
+選んだフォントに無い文字（毛筆の「綻」「𠮷」など）は、空白にならないように明朝体で印刷され、警告が表示されます。どのフォントにも無い文字（絵文字など）も警告されます。
+
 ### 番地の漢数字変換
 
 住所の数字は、縦書き用に自動で漢数字に変換されます（送り主・受取人とも）。CSVは算用数字のまま入力してください。
@@ -248,3 +261,8 @@ name,honorific,postcode,address1,address2
 このプロジェクトはMITライセンスの下で公開されています。
 
 このプロジェクトは[jletteraddress](https://github.com/ueokande/jletteraddress)（MITライセンス）をベースに、連名（複数名の宛名）機能を拡張したクラスファイル（`jletteraddress.cls`）を含んでいます。元のjletteraddressの著作権表示（Copyright (c) 2014 Shin'ya Ueoka）は`jletteraddress.cls`ファイル内に保持されています。
+
+Dockerイメージには、次のフォントをDebianのパッケージからインストールします（このリポジトリには含まれていません）。
+
+- 衡山毛筆フォント（パブリックドメイン）
+- Klee One（SIL Open Font License 1.1）

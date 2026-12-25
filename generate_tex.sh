@@ -23,6 +23,7 @@ if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
     echo "Environment variables:"
     echo "  CSV_FILE       Override CSV file path"
     echo "  SENDER_FILE    Override sender file path"
+    echo "  FONT           mincho (default), mouhitsu or kaisho"
     echo "  KANJI_NUMBERS  Set to off to print address numbers as they are"
     echo ""
     echo "Note: Output is always written to atena.tex (will be overwritten)"
@@ -45,6 +46,16 @@ if [ $# -ge 2 ]; then
 else
     SENDER_FILE="${SENDER_FILE:-data/sender.txt}"
 fi
+
+# Font: mincho (default), mouhitsu (brush) or kaisho (pen-style regular script)
+case "${FONT:=mincho}" in
+    mincho) CLASS_OPTION="" ;;
+    mouhitsu|kaisho) CLASS_OPTION="[$FONT]" ;;
+    *)
+        echo "Error: unknown FONT \"$FONT\" (use mincho, mouhitsu or kaisho)" >&2
+        exit 1
+        ;;
+esac
 
 # Read sender information from sender.txt or use defaults
 read_sender_info() {
@@ -331,7 +342,7 @@ generate_tex() {
     
     # Write header
     cat > "$TEX_FILE" <<EOF
-\\documentclass{jletteraddress}
+\\documentclass${CLASS_OPTION}{jletteraddress}
 
 % Sender's information (差出人情報)
 \\sendername{${sender_name_output}}

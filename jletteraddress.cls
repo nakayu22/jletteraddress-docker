@@ -5,6 +5,15 @@
 \NeedsTeXFormat{pLaTeX2e}
 \ProvidesClass{jletteraddress}
 
+%% Font options (default: mincho)
+%% check_font.lua also reads the font file names from these lines
+\def\jla@font{}
+\DeclareOption{mincho}{\def\jla@font{}}
+\DeclareOption{mouhitsu}{\def\jla@font{kouzan-mouhitsu.ttf}}
+\DeclareOption{kaisho}{\def\jla@font{KleeOne-SemiBold.ttf}}
+\DeclareOption*{\ClassError{jletteraddress}{Unknown font option `\CurrentOption'}{}}
+\ProcessOptions\relax
+
 \LoadClass[]{article}
 
 \usepackage{plext}
@@ -26,10 +35,19 @@
   %% PDF string definitions for renmei commands (to avoid hyperref warnings)
   %% These provide safe text-only versions for PDF bookmarks and metadata
   \pdfstringdefDisableCommands{%
+    \def\fallbackfont#1{#1}%
     \def\renmei#1{#1}%
     \def\renmeiname#1#2#3{#1 #2 #3 }%
     \def\renmeinamewithspace#1#2#3{#2 #3 }%
   }
+
+  %% Replace Mincho with the selected font, and keep the real Mincho as the
+  %% gothic family for the characters that the selected font does not have
+  \ifx\jla@font\@empty\else
+    \usepackage[unicode]{pxchfon}
+    \setminchofont{\jla@font}
+    \setgothicfont{HaranoAjiMincho-Regular.otf}
+  \fi
 
   %% Set a paper size for dvipdfmx
   \special{papersize=100truemm,148truemm}
@@ -70,6 +88,10 @@
     \ifdim\@tempdima<4pt \wd\@fitline@box=\z@ \fi
   }%
 }
+
+%% Characters missing in the selected font (inserted by check_font.lua)
+\DeclareRobustCommand\fallbackfont[1]{%
+  {\ifx\jla@font\@empty\else\gtfamily\fi #1}}
 
 %% Sender macros
 \def\sendername#1{\gdef\@sendername{#1}\gdef\@sendernamecmd{#1}}
