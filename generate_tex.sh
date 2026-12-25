@@ -57,7 +57,17 @@ case "${FONT:=mincho}" in
         ;;
 esac
 
-# Read sender information from sender.txt or use defaults
+# Stop if an input file does not exist
+#   $1: file, $2: sample file to copy
+require_file() {
+    if [ ! -f "$1" ]; then
+        echo "Error: $1 not found" >&2
+        echo "       To start from the sample: cp $2 $1" >&2
+        exit 1
+    fi
+}
+
+# Read sender information from sender.txt
 read_sender_info() {
     if [ -f "$SENDER_FILE" ]; then
         # Read lines by line number, skipping comments (lines starting with #)
@@ -314,11 +324,6 @@ build_renmei_cmd() {
 
 # Generate LaTeX file
 generate_tex() {
-    # Check if CSV file exists
-    if [ ! -f "$CSV_FILE" ]; then
-        echo "Error: $CSV_FILE not found" >&2
-        exit 1
-    fi
     csv_records=$(parse_csv "$CSV_FILE") || exit 1
 
     # Process sender name for renmei
@@ -433,6 +438,8 @@ EOF
 }
 
 # Main execution
+require_file "$SENDER_FILE" data/sender.example.txt
+require_file "$CSV_FILE" data/addresses.example.csv
 read_sender_info
 generate_tex
 

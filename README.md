@@ -12,16 +12,18 @@ Docker上でLaTeXを実行し、[jletteraddress](https://github.com/ueokande/jle
 ```
 プロジェクトルート/
 ├── data/                    # データファイル（CSVとsender.txt）
-│   ├── addresses.csv        # 宛名リスト
-│   └── sender.txt           # 送り主情報
+│   ├── addresses.example.csv # 宛名リストのサンプル
+│   ├── sender.example.txt   # 送り主情報のサンプル
+│   ├── addresses.csv        # 宛名リスト（サンプルをコピーして作成、Git管理外）
+│   └── sender.txt           # 送り主情報（サンプルをコピーして作成、Git管理外）
 ├── generate_tex.sh          # LaTeXファイル生成スクリプト
 ├── check_font.lua           # フォントに無い文字を明朝体で補うスクリプト
 ├── Makefile                 # ビルドコマンド
 ├── Dockerfile               # Dockerイメージ定義
 ├── docker-compose.yml       # Docker Compose設定
 ├── jletteraddress.cls       # jletteraddressクラスファイル
-├── atena.tex                # 生成されるLaTeXファイル（自動生成）
-├── atena.pdf                # 生成されるPDFファイル（自動生成）
+├── atena.tex                # 生成されるLaTeXファイル（自動生成、Git管理外）
+├── atena.pdf                # 生成されるPDFファイル（自動生成、Git管理外）
 └── README.md                # このファイル
 ```
 
@@ -40,6 +42,15 @@ make build
 ### 方法1: CSVファイルで宛名を管理（推奨）
 
 複数の宛名を管理しやすくするため、CSVファイルを使用する方法を推奨します。
+
+最初に、サンプルをコピーしてデータファイルを作成します：
+
+```bash
+cp data/sender.example.txt data/sender.txt
+cp data/addresses.example.csv data/addresses.csv
+```
+
+**注意**: 個人情報を誤って公開しないように、`data/`内のファイル（`*.example.*`を除く）と、生成される`atena.tex`・PDFはGitの管理対象から外しています。住所録は`data/`フォルダの中に置き、`*.example.*`には実際の住所を書かないでください。
 
 1. **差出人情報の設定**
 
@@ -252,7 +263,6 @@ name,honorific,postcode,address1,address2
 
 - **管理が簡単**: Excelやスプレッドシートで編集可能
 - **データの再利用**: 他の用途（メール送信リストなど）にも活用可能
-- **バージョン管理**: CSVファイルは差分が見やすく、Gitでの管理も容易
 - **大量の宛名**: 数十、数百件の宛名も効率的に管理可能
 - **複数セットの管理**: 異なる送り主や宛名リストを複数管理可能
 

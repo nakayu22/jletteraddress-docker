@@ -9,3 +9,10 @@
 *.synctex.gz
 
 .DS_Store
+
+# Real addresses and the files generated from them (personal data)
+# Only the *.example.* samples are committed
+/data/*
+!/data/*.example.*
+/atena*.tex
+*.pdf
