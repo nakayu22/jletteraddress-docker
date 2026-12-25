@@ -23,6 +23,7 @@ if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
     echo "Environment variables:"
     echo "  CSV_FILE       Override CSV file path"
     echo "  SENDER_FILE    Override sender file path"
+    echo "  KANJI_NUMBERS  Set to off to print address numbers as they are"
     echo ""
     echo "Note: Output is always written to atena.tex (will be overwritten)"
     echo ""
@@ -185,6 +186,53 @@ normalize_postcode() {
     echo "$code"
 }
 
+# Convert the numbers in an address to kanji for vertical writing
+#   1-2-3 -> 一―二―三, 12番 -> 十二番, 101号室 -> 一〇一号室
+# - 2-digit numbers use 十, because 一一 looks like 二 in vertical writing
+# - Numbers next to a Latin letter (3F, B1) are left as they are
+# - Hyphens become ―, because － looks like 一 in vertical writing
+# Set KANJI_NUMBERS=off to disable the conversion
+kanji_numbers() {
+    if [ "$KANJI_NUMBERS" = "off" ]; then
+        echo "$1"
+        return
+    fi
+    echo "$1" | LC_ALL=C awk '
+        function to_kanji(num,   i, out) {
+            if (num ~ /^[1-9][0-9]$/)
+                return (num >= 20 ? kanji[substr(num, 1, 1)] : "") "十" (num % 10 ? kanji[num % 10] : "")
+            out = ""
+            for (i = 1; i <= length(num); i++) out = out kanji[substr(num, i, 1)]
+            return out
+        }
+        BEGIN {
+            split("一 二 三 四 五 六 七 八 九", kanji, " "); kanji[0] = "〇"
+            split("１ ２ ３ ４ ５ ６ ７ ８ ９", wide, " "); wide[0] = "０"
+        }
+        {
+            for (i = 0; i <= 9; i++) gsub(wide[i], i)
+            # Hyphens between numbers; a long vowel mark is often typed instead
+            while (match($0, /[0-9](-|－|−|‐|‑|–|—|─|ー|ｰ)[0-9]/))
+                $0 = substr($0, 1, RSTART) "―" substr($0, RSTART + RLENGTH - 1)
+            # Hyphens next to a number on one side only, such as A-201
+            while (match($0, /[0-9](-|－|−|‐|‑)/))
+                $0 = substr($0, 1, RSTART) "―" substr($0, RSTART + RLENGTH)
+            while (match($0, /(-|－|−|‐|‑)[0-9]/))
+                $0 = substr($0, 1, RSTART - 1) "―" substr($0, RSTART + RLENGTH - 1)
+
+            out = ""; rest = $0
+            while (match(rest, /[0-9]+/)) {
+                num = substr(rest, RSTART, RLENGTH)
+                out = out substr(rest, 1, RSTART - 1)
+                rest = substr(rest, RSTART + RLENGTH)
+                if (out ~ /[A-Za-z]$/ || rest ~ /^[A-Za-z]/) out = out num
+                else out = out to_kanji(num)
+            }
+            print out rest
+        }
+    '
+}
+
 # Escape LaTeX special characters
 # Note: Braces must be escaped before backslashes to avoid corrupting \textbackslash{}
 escape_latex() {
@@ -277,8 +325,8 @@ generate_tex() {
         sender_name_output="${sender_renmei_cmd}"
     fi
     
-    senderaddressa_escaped=$(escape_latex "$senderaddressa")
-    senderaddressb_escaped=$(escape_latex "$senderaddressb")
+    senderaddressa_escaped=$(escape_latex "$(kanji_numbers "$senderaddressa")")
+    senderaddressb_escaped=$(escape_latex "$(kanji_numbers "$senderaddressb")")
     senderpostcode_escaped=$(escape_latex "$senderpostcode")
     
     # Write header
@@ -325,8 +373,8 @@ EOF
         if [ -n "$renmei_cmd" ]; then
             # Escape other fields
             postcode_escaped=$(escape_latex "$postcode")
-            address1_escaped=$(escape_latex "$address1")
-            address2_escaped=$(escape_latex "$address2")
+            address1_escaped=$(escape_latex "$(kanji_numbers "$address1")")
+            address2_escaped=$(escape_latex "$(kanji_numbers "$address2")")
             
             # Append address to file (honorific is empty for renmei)
             cat >> "$TEX_FILE" <<EOF
@@ -345,8 +393,8 @@ EOF
             name_escaped=$(escape_latex "$name")
             honorific_escaped=$(escape_latex "$honorific")
             postcode_escaped=$(escape_latex "$postcode")
-            address1_escaped=$(escape_latex "$address1")
-            address2_escaped=$(escape_latex "$address2")
+            address1_escaped=$(escape_latex "$(kanji_numbers "$address1")")
+            address2_escaped=$(escape_latex "$(kanji_numbers "$address2")")
             
             # Append address to file
             cat >> "$TEX_FILE" <<EOF
