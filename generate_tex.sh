@@ -60,6 +60,9 @@ read_sender_info() {
         senderpostcode=""
         
         while IFS= read -r line || [ -n "$line" ]; do
+            # Remove the UTF-8 BOM added by some editors
+            line="${line#$'\xef\xbb\xbf'}"
+
             # Trim whitespace
             trimmed_line=$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
             
@@ -110,15 +113,82 @@ read_sender_info() {
     fi
 }
 
+# Trim leading and trailing whitespace
+trim() {
+    echo "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
+}
+
+# Convert CSV into one line per record: "<line number> 0x1F <field1> 0x1F ... <field5>"
+# Handles quoted fields ("a, b", "" and line breaks), CRLF and the UTF-8 BOM added by Excel
+# Unquoted commas after the 5th column are kept as part of the 5th field
+parse_csv() {
+    LC_ALL=C awk '
+        function end_field() { n++; field[n] = value; value = "" }
+        function end_record(   i, out) {
+            end_field()
+            while (n > 5 && field[n] == "") n--
+            for (i = 6; i <= n; i++) field[5] = field[5] "," field[i]
+            out = start
+            for (i = 1; i <= 5; i++) out = out "\037" (i <= n ? field[i] : "")
+            print out
+            n = 0
+        }
+        {
+            if (NR == 1) sub(/^\357\273\277/, "")
+            sub(/\r$/, "")
+            if (quoted) value = value " "
+            else start = NR
+            len = length($0)
+            for (pos = 1; pos <= len; pos++) {
+                c = substr($0, pos, 1)
+                if (quoted) {
+                    if (c != "\"") value = value c
+                    else if (substr($0, pos + 1, 1) == "\"") { value = value "\""; pos++ }
+                    else quoted = 0
+                }
+                else if (c == "\"" && value == "") quoted = 1
+                else if (c == ",") end_field()
+                else value = value c
+            }
+            if (!quoted) end_record()
+        }
+        END {
+            if (quoted) {
+                print "Error: " FILENAME " line " start ": closing double quote is missing" > "/dev/stderr"
+                exit 1
+            }
+        }
+    ' "$1"
+}
+
+# Normalize a postcode to 7 digits: remove hyphens, spaces and the postal mark,
+# and convert full-width digits. Prints a warning if the result is not 7 digits.
+#   $1: postcode, $2: where it comes from (used in the warning)
+normalize_postcode() {
+    local code="$1" pair
+    for pair in ０0 １1 ２2 ３3 ４4 ５5 ６6 ７7 ８8 ９9; do
+        code="${code//${pair%[0-9]}/${pair#"${pair%[0-9]}"}}"
+    done
+    for pair in - － ー ‐ ‑ – — − ｰ 〒 '　' ' '; do
+        code="${code//$pair/}"
+    done
+    case "$code" in
+        [0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+        *)
+            echo "Warning: $2: postcode \"$1\" is not 7 digits" >&2
+            case "$code" in
+                [0-9][0-9][0-9][0-9][0-9][0-9])
+                    echo "         A leading 0 may have been removed by a spreadsheet (0$code?)" >&2 ;;
+            esac
+            ;;
+    esac
+    echo "$code"
+}
+
 # Escape LaTeX special characters
 # Note: Braces must be escaped before backslashes to avoid corrupting \textbackslash{}
 escape_latex() {
     echo "$1" | sed 's/{/\\{/g; s/}/\\}/g; s/\\/\\textbackslash{}/g; s/\$/\\\$/g; s/&/\\\&/g; s/#/\\#/g; s/\^/\\\^{}/g; s/_/\\_/g; s/%/\\%/g'
-}
-
-# Trim leading and trailing whitespace
-trim() {
-    echo "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 }
 
 # Build the renmei (multiple names) command from a semicolon separated name list
@@ -185,9 +255,18 @@ build_renmei_cmd() {
 
 # Generate LaTeX file
 generate_tex() {
+    # Check if CSV file exists
+    if [ ! -f "$CSV_FILE" ]; then
+        echo "Error: $CSV_FILE not found" >&2
+        exit 1
+    fi
+    csv_records=$(parse_csv "$CSV_FILE") || exit 1
+
     # Process sender name for renmei
     sender_renmei_cmd=$(build_renmei_cmd "$sendername" "" "")
     
+    senderpostcode=$(normalize_postcode "$senderpostcode" "$SENDER_FILE")
+
     # Escape sender info (for non-renmei case or address fields)
     if [ -z "$sender_renmei_cmd" ]; then
         # Single name - escape normally
@@ -215,16 +294,10 @@ generate_tex() {
 \\begin{document}
 EOF
 
-    # Check if CSV file exists
-    if [ ! -f "$CSV_FILE" ]; then
-        echo "Error: $CSV_FILE not found" >&2
-        exit 1
-    fi
-    
     # Read CSV and generate addresses
     # Skip header line and empty lines
     address_count=0
-    while IFS=',' read -r name honorific postcode address1 address2 || [ -n "$name" ]; do
+    while IFS=$'\037' read -r line_num name honorific postcode address1 address2; do
         # Skip header line
         if [ "$name" = "name" ] || [ -z "$name" ]; then
             continue
@@ -242,6 +315,8 @@ EOF
             continue
         fi
         
+        postcode=$(normalize_postcode "$postcode" "$CSV_FILE line $line_num ($name)")
+
         # Use default honorific if empty
         honorific=${honorific:-'様'}
         
@@ -286,7 +361,7 @@ EOF
 EOF
         fi
         address_count=$((address_count + 1))
-    done < "$CSV_FILE"
+    done <<< "$csv_records"
     
     # Close document
     echo "\\end{document}" >> "$TEX_FILE"

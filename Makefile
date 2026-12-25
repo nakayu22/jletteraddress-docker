@@ -32,7 +32,7 @@ generate:
 # Note: This is equivalent to: make generate && make compile
 #       atena.tex will be overwritten, then atena.pdf will be generated
 pdf: generate build
-	docker-compose run --rm latex bash -c "rm -f atena.aux atena.dvi atena.log atena.out atena.pdf atena.xdv && latexmk -latex=platex -pdfdvi -interaction=nonstopmode atena.tex"
+	docker-compose run --rm latex bash -c "rm -f atena.aux atena.dvi atena.log atena.out atena.pdf atena.xdv && latexmk -latex=uplatex -pdfdvi -interaction=nonstopmode atena.tex"
 	@echo "PDF generated: atena.pdf"
 
 # Compile existing atena.tex to PDF (without regenerating)
@@ -43,7 +43,7 @@ compile: build
 		echo "Error: atena.tex not found. Run 'make generate' first."; \
 		exit 1; \
 	fi
-	docker-compose run --rm latex bash -c "rm -f atena.aux atena.dvi atena.log atena.out atena.pdf atena.xdv && latexmk -latex=platex -pdfdvi -interaction=nonstopmode atena.tex"
+	docker-compose run --rm latex bash -c "rm -f atena.aux atena.dvi atena.log atena.out atena.pdf atena.xdv && latexmk -latex=uplatex -pdfdvi -interaction=nonstopmode atena.tex"
 	@echo "PDF generated: atena.pdf"
 
 # Open interactive shell in Docker container

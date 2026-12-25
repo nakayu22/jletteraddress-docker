@@ -54,6 +54,23 @@
 %% Temporary boxes for renmei display
 \newbox\@renmei@tempbox
 
+%% Set one line of vertical text, shrinking the font only if it is too long
+%% Use this at the beginning of a <t> parbox
+%% #1: available length, #2: normal font size (pt), #3: text
+\newbox\@fitline@box
+\def\@fitline#1#2#3{%
+  \fontsize{#2pt}{0pt}\selectfont
+  \setbox\@fitline@box=\hbox{#3}%
+  \@whiledim\wd\@fitline@box>#1\do{%
+    \@tempdima=.97\dimexpr\f@size pt\relax
+    \fontsize{\strip@pt\@tempdima}{0pt}\selectfont
+    \kanjiskip=.97\kanjiskip
+    \setbox\@fitline@box=\hbox{#3}%
+    % Give up at an unreadable size
+    \ifdim\@tempdima<4pt \wd\@fitline@box=\z@ \fi
+  }%
+}
+
 %% Sender macros
 \def\sendername#1{\gdef\@sendername{#1}\gdef\@sendernamecmd{#1}}
 \def\senderpostcode#1{\gdef\@senderpostcode{#1}}
@@ -85,7 +102,7 @@
 %% The wide parbox prevents a name from wrapping to multiple columns
 \def\@renmei@column#1#2#3{%
   \parbox<t>[t]{30zw}{%
-    \fontsize{27pt}{0pt}\selectfont
+    \@fitline{90truemm}{27}{#1\hskip1zw #2\hskip1zw #3}%
     \noindent
     #1%
     \hskip1zw
@@ -144,9 +161,9 @@
         \hbox to 6.8truemm{\hfil\StrChar{#3}{7}\hfil}%
     }\vfil}}
     \put(83,120){\fontsize{15pt}{0pt}\selectfont%
-        \parbox<t>[t]{90truemm}{#4}}
+        \parbox<t>[t]{90truemm}{\@fitline{90truemm}{15}{#4}#4}}
     \put(75,120){\fontsize{15pt}{0pt}\selectfont%
-        \parbox<t>[t]{90truemm}{\hfil#5}}
+        \parbox<t>[t]{90truemm}{\@fitline{90truemm}{15}{#5}\hfil#5}}
     \ifx\renmei@temp\renmei@empty
       % Renmei case - each name is a \parbox<t>[t], so it hangs down from y=110mm.
       % The space between the sender's address (ends at x=29mm) and the
@@ -165,13 +182,13 @@
       % Single name case
       % Position at original location (50mm from left)
       \put(50,120){\kanjiskip=.3zw\fontsize{27pt}{0pt}\selectfont%
-        \parbox<t>[t]{90truemm}{\hfil#1\hskip1zw#2\hfil}%
+        \parbox<t>[t]{90truemm}{\@fitline{90truemm}{27}{#1\hskip1zw#2}\hfil#1\hskip1zw#2\hfil}%
       }%
     \fi
     \put(25,85){\fontsize{12pt}{0pt}\selectfont%
-        \parbox<t>[t]{55truemm}{\@senderaddressa}}
+        \parbox<t>[t]{55truemm}{\@fitline{55truemm}{12}{\@senderaddressa}\@senderaddressa}}
     \put(19,85){\fontsize{12pt}{0pt}\selectfont%
-        \parbox<t>[t]{55truemm}{\@senderaddressb}}
+        \parbox<t>[t]{55truemm}{\@fitline{55truemm}{12}{\@senderaddressb}\@senderaddressb}}
     % Check if sender name is renmei command by checking if it starts with \renmei
     % We check if the first token of @sendernamecmd is a renmei command
     \def\sender@isrenmei{0}%
@@ -214,7 +231,7 @@
       % Single name case for sender
       % Position: center between left edge (0mm) and address left edge (19mm) = 9.5mm
       \put(9.5,85){\kanjiskip=0.3zw\fontsize{15pt}{0pt}\selectfont%
-        \parbox<t>[t]{55truemm}{\hfil\@sendername}\hfil}
+        \parbox<t>[t]{55truemm}{\@fitline{55truemm}{15}{\@sendername}\hfil\@sendername}\hfil}
     \fi
     \put(4.5,25){ %
       \vtop to 6.5truemm{\vfil\hbox{\fontsize{12pt}{0pt}\selectfont%
