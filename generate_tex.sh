@@ -23,6 +23,8 @@ if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
     echo "Environment variables:"
     echo "  CSV_FILE       Override CSV file path"
     echo "  SENDER_FILE    Override sender file path"
+    echo "  FONT           mincho (default), mouhitsu or kaisho"
+    echo "  KANJI_NUMBERS  Set to off to print address numbers as they are"
     echo ""
     echo "Note: Output is always written to atena.tex (will be overwritten)"
     echo ""
@@ -45,7 +47,27 @@ else
     SENDER_FILE="${SENDER_FILE:-data/sender.txt}"
 fi
 
-# Read sender information from sender.txt or use defaults
+# Font: mincho (default), mouhitsu (brush) or kaisho (pen-style regular script)
+case "${FONT:=mincho}" in
+    mincho) CLASS_OPTION="" ;;
+    mouhitsu|kaisho) CLASS_OPTION="[$FONT]" ;;
+    *)
+        echo "Error: unknown FONT \"$FONT\" (use mincho, mouhitsu or kaisho)" >&2
+        exit 1
+        ;;
+esac
+
+# Stop if an input file does not exist
+#   $1: file, $2: sample file to copy
+require_file() {
+    if [ ! -f "$1" ]; then
+        echo "Error: $1 not found" >&2
+        echo "       To start from the sample: cp $2 $1" >&2
+        exit 1
+    fi
+}
+
+# Read sender information from sender.txt
 read_sender_info() {
     if [ -f "$SENDER_FILE" ]; then
         # Read lines by line number, skipping comments (lines starting with #)
@@ -60,6 +82,9 @@ read_sender_info() {
         senderpostcode=""
         
         while IFS= read -r line || [ -n "$line" ]; do
+            # Remove the UTF-8 BOM added by some editors
+            line="${line#$'\xef\xbb\xbf'}"
+
             # Trim whitespace
             trimmed_line=$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
             
@@ -110,204 +135,204 @@ read_sender_info() {
     fi
 }
 
-# Escape LaTeX special characters
-# Note: Braces must be escaped before backslashes to avoid corrupting \textbackslash{}
-escape_latex() {
-    echo "$1" | sed 's/{/\\{/g; s/}/\\}/g; s/\\/\\textbackslash{}/g; s/\$/\\\$/g; s/&/\\\&/g; s/#/\\#/g; s/\^/\\\^{}/g; s/_/\\_/g; s/%/\\%/g'
+# Trim leading and trailing whitespace
+trim() {
+    echo "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'
 }
 
-# Process renmei (multiple names) for sender
-# This function processes sender name and generates renmei command if needed
-process_sender_renmei() {
-    local name="$1"
-    local renmei_cmd=""
-    
-    # Check if name contains semicolon (renmei - multiple names)
-    if echo "$name" | grep -q ';'; then
-        # Process renmei (multiple names)
-        renmei_parts=""
-        first_name=""
-        name_count=0
-        first_surname=""
-        first_given_name=""
-        has_name_without_surname=false
-        
-        # Split by semicolon and collect all name parts
-        IFS=';' read -ra NAMES <<< "$name"
-        declare -a name_items_array=()
-        declare -a honorific_items_array=()
-        declare -a has_surname_array=()
-        declare -a surname_array=()
-        declare -a given_name_array=()
-        
-        # First pass: collect all names and honorifics, extract surname from first name
-        for idx in "${!NAMES[@]}"; do
-            name_part="${NAMES[$idx]}"
-            # Trim whitespace
-            name_part=$(echo "$name_part" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-            
-            if [ -z "$name_part" ]; then
-                continue
-            fi
-            
-            # Check if name_part contains colon (name:honorific format)
-            if echo "$name_part" | grep -q ':'; then
-                # Split by colon
-                IFS=':' read -ra NAME_HONORIFIC <<< "$name_part"
-                name_item=$(echo "${NAME_HONORIFIC[0]}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                honorific_item=$(echo "${NAME_HONORIFIC[1]}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                
-                # Use default honorific if empty (送り主の場合は通常不要だが、指定された場合は使用)
-                honorific_item=${honorific_item:-''}
-            else
-                # No honorific for sender (送り主の場合は敬称なし)
-                name_item="$name_part"
-                honorific_item=""
-            fi
-            
-            # Check if name has surname (contains full-width space or half-width space)
-            if echo "$name_item" | grep -q '　'; then
-                # Has surname - extract surname and given name (full-width space)
-                surname=$(echo "$name_item" | sed 's/　.*$//')
-                given_name=$(echo "$name_item" | sed 's/^.*　//')
-                has_surname=true
-            elif echo "$name_item" | grep -qE '[[:space:]]'; then
-                # Has surname - extract surname and given name (half-width space)
-                surname=$(echo "$name_item" | sed 's/[[:space:]].*$//')
-                given_name=$(echo "$name_item" | sed 's/^[^[:space:]]*[[:space:]]//')
-                has_surname=true
-            else
-                # No surname - this is given name only
-                surname=""
-                given_name="$name_item"
-                has_surname=false
-                if [ $idx -gt 0 ]; then
-                    has_name_without_surname=true
-                fi
-            fi
-            
-            # Store first name's surname for later use
-            if [ $idx -eq 0 ] && [ "$has_surname" = true ]; then
-                first_surname="$surname"
-                first_given_name="$given_name"
-            fi
-            
-            # Escape LaTeX special characters (for parameters inside renmei command)
-            name_item_escaped=$(escape_latex "$name_item")
-            honorific_item_escaped=$(escape_latex "$honorific_item")
-            surname_escaped=$(escape_latex "$surname")
-            given_name_escaped=$(escape_latex "$given_name")
-            
-                # Store in arrays
-                name_items_array+=("$name_item_escaped")
-                honorific_items_array+=("$honorific_item_escaped")
-                has_surname_array+=("$has_surname")
-                surname_array+=("$surname_escaped")
-                given_name_array+=("$given_name_escaped")
-                name_count=$((name_count + 1))
-            done
-            
-            # Calculate effective surname for each name (actually used surname)
-            # First name uses its own surname (or empty if no surname)
-            # Subsequent names use their own surname if they have one, otherwise inherit from previous name's effective surname
-            declare -a effective_surname_array=()
-            for idx in "${!name_items_array[@]}"; do
-                if [ $idx -eq 0 ]; then
-                    # First name: use its own surname
-                    effective_surname_array+=("${surname_array[$idx]}")
-                else
-                    # Subsequent names: use own surname if available, otherwise inherit from previous
-                    if [ "${has_surname_array[$idx]}" = true ]; then
-                        effective_surname_array+=("${surname_array[$idx]}")
-                    else
-                        # Inherit from previous name's effective surname
-                        effective_surname_array+=("${effective_surname_array[$((idx-1))]}")
-                    fi
-                fi
-            done
-            
-            # Second pass: build renmei command
-            # Check if we need to use withspace commands
-            if [ "$has_name_without_surname" = true ] && [ -n "$first_surname" ]; then
-                # Use withspace commands when second name or later has no surname
-                if [ $name_count -eq 2 ]; then
-                    # Find which name has no surname (in original order)
-                    if [ "${has_surname_array[1]}" = false ]; then
-                        # Second name (idx 1) has no surname
-                        # For sender, display second name on the left, first name on the right
-                        renmei_cmd="\\renmeitwowithspace{${first_surname}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                    else
-                        # First name has no surname (shouldn't happen, but handle it)
-                        renmei_cmd="\\renmeitwo{${surname_array[0]}}{${given_name_array[0]}}{${honorific_items_array[0]}}{${surname_array[1]}}{${given_name_array[1]}}{${honorific_items_array[1]}}"
-                    fi
-                elif [ $name_count -eq 3 ]; then
-                # Check which name has no surname
-                if [ "${has_surname_array[1]}" = false ] && [ "${has_surname_array[2]}" = false ]; then
-                    # Both second and third names (idx 1 and 2) have no surname
-                    # For sender, display third name on the left, second name in the middle, first name on the right
-                    # Both use first surname
-                    renmei_cmd="\\renmeithreewithspaceboth{${first_surname}}{${given_name_array[2]}}{${honorific_items_array[2]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                elif [ "${has_surname_array[1]}" = false ]; then
-                    # Second name (idx 1) has no surname
-                    # For sender, display second name on the left, first name in the middle, third name on the right
-                    renmei_cmd="\\renmeithreewithspace{${first_surname}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[0]}}{${honorific_items_array[0]}}{${given_name_array[2]}}{${honorific_items_array[2]}}"
-                elif [ "${has_surname_array[2]}" = false ]; then
-                    # Third name (idx 2) has no surname
-                    # For sender, display third name on the left, second name in the middle, first name on the right
-                    # Use second name's effective surname (which is its own surname)
-                    renmei_cmd="\\renmeithreewithspace2{${effective_surname_array[1]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[2]}}{${honorific_items_array[2]}}{${surname_array[0]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                else
-                    # Use regular command
-                    renmei_cmd="\\renmeithree{${surname_array[0]}}{${given_name_array[0]}}{${honorific_items_array[0]}}{${surname_array[1]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${surname_array[2]}}{${given_name_array[2]}}{${honorific_items_array[2]}}"
-                fi
-            else
-                # For 4 or more names, use regular command
-                if [ $name_count -eq 4 ]; then
-                    # Use effective surname from first name (which may be inherited by subsequent names)
-                    # This handles cases where some names don't have surnames
-                    first_surname_for_four="${effective_surname_array[0]}"
-                    if [ -z "$first_surname_for_four" ]; then
-                        first_surname_for_four=""
-                    fi
-                    renmei_cmd="\\renmeifour{${first_surname_for_four}}{${given_name_array[0]}}{${honorific_items_array[0]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[2]}}{${honorific_items_array[2]}}{${given_name_array[3]}}{${honorific_items_array[3]}}"
-                else
-                    echo "Error: Unsupported number of names in sender renmei: $name_count" >&2
-                    renmei_cmd=""
-                fi
-            fi
-        else
-            # Use regular commands with separated surname, given name, and honorific
-            # Build renmei_parts in reverse order (for sender, second name on the left)
-            for ((i=${#name_items_array[@]}-1; i>=0; i--)); do
-                if [ -z "$renmei_parts" ]; then
-                    renmei_parts="{${surname_array[i]}}{${given_name_array[i]}}{${honorific_items_array[i]}}"
-                else
-                    renmei_parts="${renmei_parts}{${surname_array[i]}}{${given_name_array[i]}}{${honorific_items_array[i]}}"
-                fi
-            done
-            
-            # Determine which command to use based on name count
-            if [ $name_count -eq 2 ]; then
-                renmei_cmd="\\renmeitwo${renmei_parts}"
-            elif [ $name_count -eq 3 ]; then
-                renmei_cmd="\\renmeithree${renmei_parts}"
-            elif [ $name_count -eq 4 ]; then
-                renmei_cmd="\\renmeifour${renmei_parts}"
-            else
-                echo "Error: Unsupported number of names in sender renmei: $name_count" >&2
-                renmei_cmd=""
-            fi
-        fi
+# Convert CSV into one line per record: "<line number> 0x1F <field1> 0x1F ... <field5>"
+# Handles quoted fields ("a, b", "" and line breaks), CRLF and the UTF-8 BOM added by Excel
+# Unquoted commas after the 5th column are kept as part of the 5th field
+parse_csv() {
+    LC_ALL=C awk '
+        function end_field() { n++; field[n] = value; value = "" }
+        function end_record(   i, out) {
+            end_field()
+            while (n > 5 && field[n] == "") n--
+            for (i = 6; i <= n; i++) field[5] = field[5] "," field[i]
+            out = start
+            for (i = 1; i <= 5; i++) out = out "\037" (i <= n ? field[i] : "")
+            print out
+            n = 0
+        }
+        {
+            if (NR == 1) sub(/^\357\273\277/, "")
+            sub(/\r$/, "")
+            if (quoted) value = value " "
+            else start = NR
+            len = length($0)
+            for (pos = 1; pos <= len; pos++) {
+                c = substr($0, pos, 1)
+                if (quoted) {
+                    if (c != "\"") value = value c
+                    else if (substr($0, pos + 1, 1) == "\"") { value = value "\""; pos++ }
+                    else quoted = 0
+                }
+                else if (c == "\"" && value == "") quoted = 1
+                else if (c == ",") end_field()
+                else value = value c
+            }
+            if (!quoted) end_record()
+        }
+        END {
+            if (quoted) {
+                print "Error: " FILENAME " line " start ": closing double quote is missing" > "/dev/stderr"
+                exit 1
+            }
+        }
+    ' "$1"
+}
+
+# Normalize a postcode to 7 digits: remove hyphens, spaces and the postal mark,
+# and convert full-width digits. Prints a warning if the result is not 7 digits.
+#   $1: postcode, $2: where it comes from (used in the warning)
+normalize_postcode() {
+    local code="$1" pair
+    for pair in ０0 １1 ２2 ３3 ４4 ５5 ６6 ７7 ８8 ９9; do
+        code="${code//${pair%[0-9]}/${pair#"${pair%[0-9]}"}}"
+    done
+    for pair in - － ー ‐ ‑ – — − ｰ 〒 '　' ' '; do
+        code="${code//$pair/}"
+    done
+    case "$code" in
+        [0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+        *)
+            echo "Warning: $2: postcode \"$1\" is not 7 digits" >&2
+            case "$code" in
+                [0-9][0-9][0-9][0-9][0-9][0-9])
+                    echo "         A leading 0 may have been removed by a spreadsheet (0$code?)" >&2 ;;
+            esac
+            ;;
+    esac
+    echo "$code"
+}
+
+# Convert the numbers in an address to kanji for vertical writing
+#   1-2-3 -> 一―二―三, 12番 -> 十二番, 101号室 -> 一〇一号室
+# - 2-digit numbers use 十, because 一一 looks like 二 in vertical writing
+# - Numbers next to a Latin letter (3F, B1) are left as they are
+# - Hyphens become ―, because － looks like 一 in vertical writing
+# Set KANJI_NUMBERS=off to disable the conversion
+kanji_numbers() {
+    if [ "$KANJI_NUMBERS" = "off" ]; then
+        echo "$1"
+        return
     fi
-    
-    echo "$renmei_cmd"
+    echo "$1" | LC_ALL=C awk '
+        function to_kanji(num,   i, out) {
+            if (num ~ /^[1-9][0-9]$/)
+                return (num >= 20 ? kanji[substr(num, 1, 1)] : "") "十" (num % 10 ? kanji[num % 10] : "")
+            out = ""
+            for (i = 1; i <= length(num); i++) out = out kanji[substr(num, i, 1)]
+            return out
+        }
+        BEGIN {
+            split("一 二 三 四 五 六 七 八 九", kanji, " "); kanji[0] = "〇"
+            split("１ ２ ３ ４ ５ ６ ７ ８ ９", wide, " "); wide[0] = "０"
+        }
+        {
+            for (i = 0; i <= 9; i++) gsub(wide[i], i)
+            # Hyphens between numbers; a long vowel mark is often typed instead
+            while (match($0, /[0-9](-|－|−|‐|‑|–|—|─|ー|ｰ)[0-9]/))
+                $0 = substr($0, 1, RSTART) "―" substr($0, RSTART + RLENGTH - 1)
+            # Hyphens next to a number on one side only, such as A-201
+            while (match($0, /[0-9](-|－|−|‐|‑)/))
+                $0 = substr($0, 1, RSTART) "―" substr($0, RSTART + RLENGTH)
+            while (match($0, /(-|－|−|‐|‑)[0-9]/))
+                $0 = substr($0, 1, RSTART - 1) "―" substr($0, RSTART + RLENGTH - 1)
+
+            out = ""; rest = $0
+            while (match(rest, /[0-9]+/)) {
+                num = substr(rest, RSTART, RLENGTH)
+                out = out substr(rest, 1, RSTART - 1)
+                rest = substr(rest, RSTART + RLENGTH)
+                if (out ~ /[A-Za-z]$/ || rest ~ /^[A-Za-z]/) out = out num
+                else out = out to_kanji(num)
+            }
+            print out rest
+        }
+    '
+}
+
+# Escape LaTeX special characters
+# Backslashes are replaced with a placeholder first, because the other
+# replacements add backslashes and braces of their own
+escape_latex() {
+    local bs=$'\001'
+    echo "$1" | sed 's/\\/'"$bs"'/g; s/[{}$&#_%]/\\&/g; s/\^/\\^{}/g; s/~/\\textasciitilde{}/g; s/</\\textless{}/g; s/>/\\textgreater{}/g; s/|/\\textbar{}/g; s/'"$bs"'/\\textbackslash{}/g'
+}
+
+# Build the renmei (multiple names) command from a semicolon separated name list
+# Prints nothing if the name does not contain a semicolon
+#   $1: names, e.g. "山田　太郎;花子" or "鈴木　一郎:様;美咲:様"
+#       (surname and given name are separated by a full-width or half-width space)
+#   $2: honorific for names without the ":honorific" part
+#   $3: honorific for names with an empty ":honorific" part
+build_renmei_cmd() {
+    local names="$1" honorific="$2" empty_honorific="$3"
+    local columns="" effective_surname=""
+    local name_part name_item honorific_item given_name column
+    local -a name_list
+
+    case "$names" in
+        *\;*) ;;
+        *) return 0 ;;
+    esac
+
+    IFS=';' read -ra name_list <<< "$names"
+    for name_part in "${name_list[@]}"; do
+        name_part=$(trim "$name_part")
+        if [ -z "$name_part" ]; then
+            continue
+        fi
+
+        # Split "name:honorific"
+        case "$name_part" in
+            *:*)
+                IFS=':' read -r name_item honorific_item _ <<< "$name_part"
+                name_item=$(trim "$name_item")
+                honorific_item=$(trim "$honorific_item")
+                honorific_item=${honorific_item:-$empty_honorific}
+                ;;
+            *)
+                name_item="$name_part"
+                honorific_item="$honorific"
+                ;;
+        esac
+
+        # Split "surname given_name"
+        name_item="${name_item//　/ }"
+        case "$name_item" in
+            *" "*)
+                effective_surname="${name_item%% *}"
+                given_name=$(trim "${name_item#* }")
+                column="\\renmeiname"
+                ;;
+            *)
+                # No surname: leave a space matching the surname of the previous person
+                given_name="$name_item"
+                column="\\renmeinamewithspace"
+                ;;
+        esac
+
+        column="${column}{$(escape_latex "$effective_surname")}{$(escape_latex "$given_name")}{$(escape_latex "$honorific_item")}"
+
+        # Columns are laid out from left to right, so the first person comes last (rightmost)
+        columns="${column}${columns}"
+    done
+
+    echo "\\renmei{${columns}}"
 }
 
 # Generate LaTeX file
 generate_tex() {
+    csv_records=$(parse_csv "$CSV_FILE") || exit 1
+
     # Process sender name for renmei
-    sender_renmei_cmd=$(process_sender_renmei "$sendername")
+    sender_renmei_cmd=$(build_renmei_cmd "$sendername" "" "")
     
+    senderpostcode=$(normalize_postcode "$senderpostcode" "$SENDER_FILE")
+
     # Escape sender info (for non-renmei case or address fields)
     if [ -z "$sender_renmei_cmd" ]; then
         # Single name - escape normally
@@ -318,13 +343,13 @@ generate_tex() {
         sender_name_output="${sender_renmei_cmd}"
     fi
     
-    senderaddressa_escaped=$(escape_latex "$senderaddressa")
-    senderaddressb_escaped=$(escape_latex "$senderaddressb")
+    senderaddressa_escaped=$(escape_latex "$(kanji_numbers "$senderaddressa")")
+    senderaddressb_escaped=$(escape_latex "$(kanji_numbers "$senderaddressb")")
     senderpostcode_escaped=$(escape_latex "$senderpostcode")
     
     # Write header
     cat > "$TEX_FILE" <<EOF
-\\documentclass{jletteraddress}
+\\documentclass${CLASS_OPTION}{jletteraddress}
 
 % Sender's information (差出人情報)
 \\sendername{${sender_name_output}}
@@ -335,16 +360,10 @@ generate_tex() {
 \\begin{document}
 EOF
 
-    # Check if CSV file exists
-    if [ ! -f "$CSV_FILE" ]; then
-        echo "Error: $CSV_FILE not found" >&2
-        exit 1
-    fi
-    
     # Read CSV and generate addresses
     # Skip header line and empty lines
     address_count=0
-    while IFS=',' read -r name honorific postcode address1 address2 || [ -n "$name" ]; do
+    while IFS=$'\037' read -r line_num name honorific postcode address1 address2; do
         # Skip header line
         if [ "$name" = "name" ] || [ -z "$name" ]; then
             continue
@@ -362,217 +381,22 @@ EOF
             continue
         fi
         
+        postcode=$(normalize_postcode "$postcode" "$CSV_FILE line $line_num ($name)")
+
         # Use default honorific if empty
         honorific=${honorific:-'様'}
         
         # Check if name contains semicolon (renmei - multiple names)
-        if echo "$name" | grep -q ';'; then
-            # Process renmei (multiple names)
-            # Reverse the order so CSV left names appear on the right in the address
-            renmei_parts=""
-            first_name=""
-            name_count=0
-            first_surname=""
-            first_given_name=""
-            has_name_without_surname=false
-            
-            # Split by semicolon and collect all name parts
-            IFS=';' read -ra NAMES <<< "$name"
-            declare -a name_items_array=()
-            declare -a honorific_items_array=()
-            declare -a has_surname_array=()
-            declare -a surname_array=()
-            declare -a given_name_array=()
-            
-            # First pass: collect all names and honorifics, extract surname from first name
-            for idx in "${!NAMES[@]}"; do
-                name_part="${NAMES[$idx]}"
-                # Trim whitespace
-                name_part=$(echo "$name_part" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                
-                if [ -z "$name_part" ]; then
-                    continue
-                fi
-                
-                # Check if name_part contains colon (name:honorific format)
-                if echo "$name_part" | grep -q ':'; then
-                    # Split by colon
-                    IFS=':' read -ra NAME_HONORIFIC <<< "$name_part"
-                    name_item=$(echo "${NAME_HONORIFIC[0]}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                    honorific_item=$(echo "${NAME_HONORIFIC[1]}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-                    
-                    # Use default honorific if empty
-                    honorific_item=${honorific_item:-'様'}
-                else
-                    # Use honorific from CSV field
-                    name_item="$name_part"
-                    honorific_item="$honorific"
-                fi
-                
-                # Check if name has surname (contains full-width space)
-                if echo "$name_item" | grep -q '　'; then
-                    # Has surname - extract surname and given name
-                    surname=$(echo "$name_item" | sed 's/　.*$//')
-                    given_name=$(echo "$name_item" | sed 's/^.*　//')
-                    has_surname=true
-                else
-                    # No surname - this is given name only
-                    surname=""
-                    given_name="$name_item"
-                    has_surname=false
-                    if [ $idx -gt 0 ]; then
-                        has_name_without_surname=true
-                    fi
-                fi
-                
-                # Store first name's surname for later use
-                if [ $idx -eq 0 ] && [ "$has_surname" = true ]; then
-                    first_surname="$surname"
-                    first_given_name="$given_name"
-                fi
-                
-                # Escape LaTeX special characters
-                name_item_escaped=$(escape_latex "$name_item")
-                honorific_item_escaped=$(escape_latex "$honorific_item")
-                surname_escaped=$(escape_latex "$surname")
-                given_name_escaped=$(escape_latex "$given_name")
-                
-                # Store in arrays
-                name_items_array+=("$name_item_escaped")
-                honorific_items_array+=("$honorific_item_escaped")
-                has_surname_array+=("$has_surname")
-                surname_array+=("$surname_escaped")
-                given_name_array+=("$given_name_escaped")
-                name_count=$((name_count + 1))
-            done
-            
-            # Calculate effective surname for each name (actually used surname)
-            # First name uses its own surname (or empty if no surname)
-            # Subsequent names use their own surname if they have one, otherwise inherit from previous name's effective surname
-            declare -a effective_surname_array=()
-            for idx in "${!name_items_array[@]}"; do
-                if [ $idx -eq 0 ]; then
-                    # First name: use its own surname
-                    effective_surname_array+=("${surname_array[$idx]}")
-                else
-                    # Subsequent names: use own surname if available, otherwise inherit from previous
-                    if [ "${has_surname_array[$idx]}" = true ]; then
-                        effective_surname_array+=("${surname_array[$idx]}")
-                    else
-                        # Inherit from previous name's effective surname
-                        effective_surname_array+=("${effective_surname_array[$((idx-1))]}")
-                    fi
-                fi
-            done
-            
-            # Second pass: build renmei_parts in reverse order
-            # Check if we need to use withspace commands
-            # Note: Arrays are in original CSV order (left to right)
-            # After reversal, first element (idx 0) will be on the right in address
-            if [ "$has_name_without_surname" = true ] && [ -n "$first_surname" ]; then
-                # Use withspace commands when second name or later has no surname
-                # Process in reverse order (last to first) for display
-                if [ $name_count -eq 2 ]; then
-                    # Find which name has no surname (in original CSV order)
-                    if [ "${has_surname_array[1]}" = false ]; then
-                        # Second name (idx 1) has no surname in CSV
-                        # CSV order: idx 0 (left, with surname) -> idx 1 (right, no surname)
-                        # Display order (reversed): idx 1 (left, no surname) <- idx 0 (right, with surname)
-                        # @renmei@displaytwowithspace displays: first (left) then second (right)
-                        # So we need: idx 1 (left, no surname) then idx 0 (right, with surname)
-                        renmei_cmd="\\renmeitwowithspace{${first_surname}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                    else
-                        # First name has no surname (shouldn't happen, but handle it)
-                        renmei_cmd="\\renmeitwo{${surname_array[1]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${surname_array[0]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                    fi
-                    first_name="${name_items_array[1]}"
-                elif [ $name_count -eq 3 ]; then
-                    # Check which name has no surname
-                    if [ "${has_surname_array[1]}" = false ] && [ "${has_surname_array[2]}" = false ]; then
-                        # Both second and third names (idx 1 and 2) have no surname in CSV
-                        # After reversal: idx 2 (left, no surname), idx 1 (middle, no surname), idx 0 (right, with surname)
-                        # Both use first surname
-                        renmei_cmd="\\renmeithreewithspaceboth{${first_surname}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[2]}}{${honorific_items_array[2]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                        first_name="${name_items_array[2]}"
-                    elif [ "${has_surname_array[1]}" = false ]; then
-                        # Second name (idx 1) has no surname in CSV
-                        # After reversal: idx 2 (right), idx 1 (middle, no surname), idx 0 (left)
-                        renmei_cmd="\\renmeithreewithspace{${first_surname}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[0]}}{${honorific_items_array[0]}}{${given_name_array[2]}}{${honorific_items_array[2]}}"
-                        first_name="${name_items_array[2]}"
-                    elif [ "${has_surname_array[2]}" = false ]; then
-                        # Third name (idx 2) has no surname in CSV
-                        # After reversal: idx 2 (left, no surname), idx 1 (middle), idx 0 (right)
-                        # Use second name's effective surname (which is its own surname)
-                        renmei_cmd="\\renmeithreewithspace2{${effective_surname_array[1]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[2]}}{${honorific_items_array[2]}}{${surname_array[0]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                        first_name="${name_items_array[2]}"
-                    else
-                        # Use regular command
-                        renmei_cmd="\\renmeithree{${surname_array[2]}}{${given_name_array[2]}}{${honorific_items_array[2]}}{${surname_array[1]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${surname_array[0]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                        first_name="${name_items_array[2]}"
-                    fi
-                else
-                    # For 4 or more names, use regular command with separated surname, given name, and honorific
-                    # For 4 names, due to LaTeX's 9-parameter limit, we use shared surname format
-                    if [ $name_count -eq 4 ]; then
-                        # Use effective surname from first name (which may be inherited by subsequent names)
-                        # This handles cases where some names don't have surnames
-                        first_surname_for_four="${effective_surname_array[0]}"
-                        if [ -z "$first_surname_for_four" ]; then
-                            # If first name has no surname, use empty
-                            first_surname_for_four=""
-                        fi
-                        # Build command: surname, then name1, honorific1, name2, honorific2, name3, honorific3, name4, honorific4
-                        # Note: renmeifour uses shared surname, so all names will use the same surname
-                        # Names without surname will have space matching this surname
-                        renmei_cmd="\\renmeifour{${first_surname_for_four}}{${given_name_array[3]}}{${honorific_items_array[3]}}{${given_name_array[2]}}{${honorific_items_array[2]}}{${given_name_array[1]}}{${honorific_items_array[1]}}{${given_name_array[0]}}{${honorific_items_array[0]}}"
-                        first_name="${name_items_array[3]}"
-                    else
-                        # For more than 4 names, use regular command (will error, but handle gracefully)
-                        for ((i=${#name_items_array[@]}-1; i>=0; i--)); do
-                            if [ -z "$renmei_parts" ]; then
-                                renmei_parts="{${surname_array[i]}}{${given_name_array[i]}}{${honorific_items_array[i]}}"
-                                first_name="${name_items_array[i]}"
-                            else
-                                renmei_parts="${renmei_parts}{${surname_array[i]}}{${given_name_array[i]}}{${honorific_items_array[i]}}"
-                            fi
-                        done
-                        echo "Error: Unsupported number of names in renmei: $name_count" >&2
-                        renmei_cmd="\\renmeitwo${renmei_parts}"
-                    fi
-                fi
-            else
-                # Use regular commands with separated surname, given name, and honorific
-                # Build renmei_parts in reverse order (last to first) for display
-                for ((i=${#name_items_array[@]}-1; i>=0; i--)); do
-                    if [ -z "$renmei_parts" ]; then
-                        renmei_parts="{${surname_array[i]}}{${given_name_array[i]}}{${honorific_items_array[i]}}"
-                        first_name="${name_items_array[i]}"
-                    else
-                        renmei_parts="${renmei_parts}{${surname_array[i]}}{${given_name_array[i]}}{${honorific_items_array[i]}}"
-                    fi
-                done
-                
-                # Determine which command to use based on name count
-                if [ $name_count -eq 2 ]; then
-                    renmei_cmd="\\renmeitwo${renmei_parts}"
-                elif [ $name_count -eq 3 ]; then
-                    renmei_cmd="\\renmeithree${renmei_parts}"
-                elif [ $name_count -eq 4 ]; then
-                    renmei_cmd="\\renmeifour${renmei_parts}"
-                else
-                    echo "Error: Unsupported number of names in renmei: $name_count" >&2
-                    renmei_cmd="\\renmeitwo${renmei_parts}"
-                fi
-            fi
-            
+        renmei_cmd=$(build_renmei_cmd "$name" "$honorific" "様")
+        if [ -n "$renmei_cmd" ]; then
             # Escape other fields
             postcode_escaped=$(escape_latex "$postcode")
-            address1_escaped=$(escape_latex "$address1")
-            address2_escaped=$(escape_latex "$address2")
+            address1_escaped=$(escape_latex "$(kanji_numbers "$address1")")
+            address2_escaped=$(escape_latex "$(kanji_numbers "$address2")")
             
             # Append address to file (honorific is empty for renmei)
             cat >> "$TEX_FILE" <<EOF
-  % Recipient: ${first_name} (renmei)
+  % Recipient: ${name} (renmei)
   \\addaddress
       {${renmei_cmd}}
       {}
@@ -587,8 +411,8 @@ EOF
             name_escaped=$(escape_latex "$name")
             honorific_escaped=$(escape_latex "$honorific")
             postcode_escaped=$(escape_latex "$postcode")
-            address1_escaped=$(escape_latex "$address1")
-            address2_escaped=$(escape_latex "$address2")
+            address1_escaped=$(escape_latex "$(kanji_numbers "$address1")")
+            address2_escaped=$(escape_latex "$(kanji_numbers "$address2")")
             
             # Append address to file
             cat >> "$TEX_FILE" <<EOF
@@ -603,7 +427,7 @@ EOF
 EOF
         fi
         address_count=$((address_count + 1))
-    done < "$CSV_FILE"
+    done <<< "$csv_records"
     
     # Close document
     echo "\\end{document}" >> "$TEX_FILE"
@@ -616,6 +440,8 @@ EOF
 }
 
 # Main execution
+require_file "$SENDER_FILE" data/sender.example.txt
+require_file "$CSV_FILE" data/addresses.example.csv
 read_sender_info
 generate_tex
 

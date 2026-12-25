@@ -1,6 +1,10 @@
-.PHONY: build clean help pdf compile shell
+.PHONY: build clean help generate pdf compile shell
 
 .DEFAULT_GOAL := help
+
+# Compile atena.tex in the container
+# check_font.lua replaces characters missing in the selected font, and writes the result to /tmp
+COMPILE = docker-compose run --rm latex bash -c "rm -f atena.aux atena.dvi atena.log atena.out atena.pdf atena.xdv && texlua check_font.lua atena.tex /tmp/atena.tex && latexmk -latex=uplatex -pdfdvi -interaction=nonstopmode /tmp/atena.tex"
 
 # Show help message
 help:
@@ -12,8 +16,9 @@ help:
 	@echo "  make pdf      - Generate LaTeX from CSV, then compile to PDF"
 	@echo "                 (Usage: make pdf CSV_FILE=data/file.csv SENDER_FILE=data/sender.txt)"
 	@echo "                 (Equivalent to: make generate && make compile)"
+	@echo "                 (Fonts: make pdf FONT=mouhitsu, FONT=kaisho or FONT=mincho)"
 	@echo "  make build    - Build Docker image (required before first use)"
-	@echo "  make clean    - Clean generated files (*.aux, *.log, *.pdf, etc.)"
+	@echo "  make clean    - Clean generated files (*.aux, *.log, atena.pdf, etc.)"
 	@echo "  make shell    - Open interactive shell in Docker container"
 	@echo "  make help     - Show this help message"
 
@@ -32,7 +37,7 @@ generate:
 # Note: This is equivalent to: make generate && make compile
 #       atena.tex will be overwritten, then atena.pdf will be generated
 pdf: generate build
-	docker-compose run --rm latex bash -c "rm -f atena.aux atena.dvi atena.log atena.out atena.pdf atena.xdv && latexmk -latex=platex -pdfdvi -interaction=nonstopmode atena.tex"
+	$(COMPILE)
 	@echo "PDF generated: atena.pdf"
 
 # Compile existing atena.tex to PDF (without regenerating)
@@ -43,14 +48,14 @@ compile: build
 		echo "Error: atena.tex not found. Run 'make generate' first."; \
 		exit 1; \
 	fi
-	docker-compose run --rm latex bash -c "rm -f atena.aux atena.dvi atena.log atena.out atena.pdf atena.xdv && latexmk -latex=platex -pdfdvi -interaction=nonstopmode atena.tex"
+	$(COMPILE)
 	@echo "PDF generated: atena.pdf"
 
 # Open interactive shell in Docker container
 shell:
 	docker-compose run --rm latex bash
 
-# Clean generated files
+# Clean generated files (PDFs renamed to keep them are not removed)
 clean:
-	rm -f *.aux *.log *.out *.pdf *.dvi *.xdv *.fdb_latexmk *.fls *.synctex.gz
+	rm -f *.aux *.log *.out atena.pdf *.dvi *.xdv *.fdb_latexmk *.fls *.synctex.gz
 
