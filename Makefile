@@ -1,4 +1,4 @@
-.PHONY: build clean help pdf compile shell
+.PHONY: build clean help generate pdf compile shell
 
 .DEFAULT_GOAL := help
 
@@ -18,7 +18,7 @@ help:
 	@echo "                 (Equivalent to: make generate && make compile)"
 	@echo "                 (Fonts: make pdf FONT=mouhitsu, FONT=kaisho or FONT=mincho)"
 	@echo "  make build    - Build Docker image (required before first use)"
-	@echo "  make clean    - Clean generated files (*.aux, *.log, *.pdf, etc.)"
+	@echo "  make clean    - Clean generated files (*.aux, *.log, atena.pdf, etc.)"
 	@echo "  make shell    - Open interactive shell in Docker container"
 	@echo "  make help     - Show this help message"
 
@@ -55,7 +55,7 @@ compile: build
 shell:
 	docker-compose run --rm latex bash
 
-# Clean generated files
+# Clean generated files (PDFs renamed to keep them are not removed)
 clean:
-	rm -f *.aux *.log *.out *.pdf *.dvi *.xdv *.fdb_latexmk *.fls *.synctex.gz
+	rm -f *.aux *.log *.out atena.pdf *.dvi *.xdv *.fdb_latexmk *.fls *.synctex.gz
 

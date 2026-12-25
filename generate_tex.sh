@@ -255,9 +255,11 @@ kanji_numbers() {
 }
 
 # Escape LaTeX special characters
-# Note: Braces must be escaped before backslashes to avoid corrupting \textbackslash{}
+# Backslashes are replaced with a placeholder first, because the other
+# replacements add backslashes and braces of their own
 escape_latex() {
-    echo "$1" | sed 's/{/\\{/g; s/}/\\}/g; s/\\/\\textbackslash{}/g; s/\$/\\\$/g; s/&/\\\&/g; s/#/\\#/g; s/\^/\\\^{}/g; s/_/\\_/g; s/%/\\%/g'
+    local bs=$'\001'
+    echo "$1" | sed 's/\\/'"$bs"'/g; s/[{}$&#_%]/\\&/g; s/\^/\\^{}/g; s/~/\\textasciitilde{}/g; s/</\\textless{}/g; s/>/\\textgreater{}/g; s/|/\\textbar{}/g; s/'"$bs"'/\\textbackslash{}/g'
 }
 
 # Build the renmei (multiple names) command from a semicolon separated name list
